@@ -207,7 +207,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         n = proc_normal(m, n, pobj, uv, inst, pix * h.t);
         if (dot(n, -d) < 0.0) { n = ng; }
         proc_n = n;
-        let off = ng * hit_lift(h.t);
+        // Lifted by the rounding of the point itself (`through_lift`), not by
+        // a share of the scene (`hit_lift`'s `p.eps`): under a floor 741 m
+        // across that share is 7 mm, and wherever two surfaces meet — an arm
+        // on a torso, finger on finger — the point lifted 7 mm off one sat
+        // inside the other, where no light reaches. Pose 24 drew a black
+        // line along every such join.
+        let off = ng * through_lift(hit, h.t);
         // For a ray that goes on through this surface (`through_lift`).
         let past = ng * through_lift(hit, h.t);
         let pos = hit + off;
@@ -233,12 +239,23 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             continue;
         }
         col += thr * emit;
-        let bleed = scatter_bleed(t.sss, t.sss_radius);
+        // Subsurface is walked for real here (`subsurface.wgsl`), so the
+        // wrapped-diffuse stand-in (`scatter_bleed`) is off wherever the
+        // walk runs: the Subsurface Weight's share of the diffuse light
+        // goes under the surface and the rest stays a diffuse lobe on it,
+        // as the Principled BSDF mixes the two closures.
+        let under_skin = clamp(t.sss, 0.0, 1.0) * select(0.0, 1.0, max(t.sss_radius.x, max(t.sss_radius.y, t.sss_radius.z)) > 0.0);
+        let bleed = 0.0;
         let fd = dielectric_f0(t.ior);
         var diffuse = base * (1.0 - metal);
+        // What the diffuse closure is weighted by apart from its colour.
+        var closure = 1.0 - metal;
         if (max(diffuse.r, max(diffuse.g, diffuse.b)) > 0.0) {
-            diffuse *= under_layer_real(t.ior, max(rough, 0.04), max(dot(n, -d), 1e-4));
+            let under = under_layer_real(t.ior, max(rough, 0.04), max(dot(n, -d), 1e-4));
+            diffuse *= under;
+            closure *= under;
         }
+        diffuse *= 1.0 - under_skin;
         let s = Surf(
             pos, n, -d, diffuse, mix(fd, base, metal), max(rough, 0.04),
             bleed, scatter_tint(t.sss_radius),
@@ -275,6 +292,22 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         c = clamp_light(c, p.limit.x);
         var bounced = vec3<f32>(0.0);
+        // The share that went under the surface: where the walk comes out
+        // it is a diffuse surface lit like any other, by the lights and by
+        // what bounces (`subsurface_scatter` hands the path a diffuse
+        // closure at the exit). The walk's throughput is the colour.
+        if (under_skin > 0.0 && opaque > 0.0 && closure > 0.0) {
+            let walked = subsurface_walk(hit, ng, n, h.inst, through_lift(hit, h.t), base, t.sss_radius, &seed);
+            if (walked.ok) {
+                let out_surf = plain_surf(walked.pos, walked.n, walked.n, vec3<f32>(1.0), vec3<f32>(0.0), 1.0);
+                // Clamped as the sample they are, the walk's weight in:
+                // a walk can leave with more than it went in with, and
+                // the cap is on what reaches the film (`film_clamp_light`) — the
+                // Indirect one for both, since the scatter counts as a bounce.
+                let carried = walked.thr * (under_skin * closure * opaque);
+                c += clamp_light(carried * direct(out_surf, &seed, true, false), p.limit.y) + clamp_light(carried * indirect(walked.pos, walked.n, &seed, diffuse_on), p.limit.y);
+            }
+        }
 
         // Do not launch a diffuse path for a lobe whose contribution is
         // mathematically zero. Pure metal has no diffuse albedo; full

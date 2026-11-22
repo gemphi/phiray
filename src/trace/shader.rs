@@ -183,6 +183,7 @@ macro_rules! trace_wgsl {
             include_str!("wgsl/brdf.wgsl"),
             include_str!("wgsl/light.wgsl"),
             include_str!("wgsl/integrate.wgsl"),
+            include_str!("wgsl/subsurface.wgsl"),
             include_str!("wgsl/shade.wgsl"),
         )
     };
@@ -256,6 +257,7 @@ const TRACE_FILE_LIST_2: &[&str] = &[
     "brdf.wgsl",
     "light.wgsl",
     "integrate.wgsl",
+    "subsurface.wgsl",
     "shade.wgsl",
 ];
 
@@ -278,6 +280,7 @@ const TRACE_FILE_LIST_4: &[&str] = &[
     "brdf.wgsl",
     "light.wgsl",
     "integrate.wgsl",
+    "subsurface.wgsl",
     "shade.wgsl",
 ];
 

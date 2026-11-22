@@ -152,7 +152,7 @@ fn indirect(pos: vec3<f32>, n: vec3<f32>, seed: ptr<function, u32>, bounce: bool
         let t = tri_at(h);
         let ng0 = normalize(cross(t.b - t.a, t.c - t.a));
         let ng = select(-ng0, ng0, dot(ng0, dir) < 0.0);
-        let hit = org + dir * h.t + ng * (p.eps + h.t * 1e-5);
+        let hit = org + dir * h.t + ng * through_lift(org + dir * h.t, h.t);
         let base = max(t.color.rgb, vec3<f32>(0.0));
         let rough = max(t.rough, glossy_floor(min_pdf));
         // This hit came by a diffuse bounce, so Caustics decides whether it
@@ -237,7 +237,7 @@ fn bounce_light(h: Hit, org: vec3<f32>, d: vec3<f32>, min_pdf: f32, seed: ptr<fu
     let t = tri_at(h);
     let ng0 = normalize(cross(t.b - t.a, t.c - t.a));
     let ng = select(-ng0, ng0, dot(ng0, d) < 0.0);
-    let pos = org + d * h.t + ng * (p.eps + h.t * 1e-5);
+    let pos = org + d * h.t + ng * through_lift(org + d * h.t, h.t);
     let base = max(t.color.rgb, vec3<f32>(0.0));
     let rough = max(t.rough, glossy_floor(min_pdf));
     let fd = dielectric_f0(t.ior);
