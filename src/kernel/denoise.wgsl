@@ -56,6 +56,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var centre = read_in(i);
     if (p.round == 0u) {
         var near_top = 0.0;
+        var near_low = 1e30;
         var near_sum = vec3<f32>(0.0);
         var near_n = 0.0;
         for (var dy = -1; dy <= 1; dy++) {
@@ -65,11 +66,22 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if ((dx == 0 && dy == 0) || sx < 0 || sy < 0 || sx >= i32(p.w) || sy >= i32(p.h)) { continue; }
                 let c = read_in(u32(sy) * p.w + u32(sx));
                 near_top = max(near_top, luma_of(c));
+                near_low = min(near_low, luma_of(c));
                 near_sum += c;
                 near_n += 1.0;
             }
         }
-        if (near_n > 0.0 && luma_of(centre) > 1.5 * near_top + 0.05) { centre = near_sum / near_n; }
+        // And its opposite, a lone dark pixel: every one of its samples
+        // shadowed where none of its eight neighbours' were. The stop on
+        // the light protected it exactly as it would a firefly, so the
+        // throne render's flat white faces came out peppered with single
+        // dark pixels. Darker than the DIMMEST neighbour by the same
+        // margin, so a thin shadow line — whose pixels have neighbours as
+        // dark as themselves along it — is left alone. A pixel that is not
+        // a number at all fails both tests, so it is asked for by name.
+        let lc0 = luma_of(centre);
+        let lost = !(lc0 >= 0.0 && lc0 < 1e30);
+        if (near_n > 0.0 && (lost || lc0 > 1.5 * near_top + 0.05 || 1.5 * lc0 + 0.05 < near_low)) { centre = near_sum / near_n; }
     }
     let cn = normal_of(i);
     let ca = albedo_of(i);

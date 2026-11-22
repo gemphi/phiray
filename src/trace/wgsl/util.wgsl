@@ -98,7 +98,19 @@ fn adapt_is_class_a(frame: u32) -> bool { return (frame & 1u) == 1u; }
 // `missed` is 1 for a sample that met nothing — the theme's sky or a
 // transparent film's nothing — and 0 for one that met a surface or the
 // world's image: the radiance sums average over the second kind alone.
-fn emit(i: u32, lin: vec3<f32>, over: vec4<f32>, cover: f32, missed: f32) {
+// A sample that is not a number adds nothing — Cycles' `ensure_finite` in
+// `film_write_combined_pass`. One NaN or infinity added to a pixel's sum
+// stays in it for the rest of the render, and the pixel shows black
+// whatever the other samples were: the lone dark pixels scattered over
+// the throne render's flat white faces. Tested on the bits, because a
+// driver is free to fold `x != x` away.
+fn finite_sample(v: vec3<f32>) -> vec3<f32> {
+    let top = bitcast<vec3<u32>>(v) & vec3<u32>(0x7f800000u);
+    return select(v, vec3<f32>(0.0), any(top == vec3<u32>(0x7f800000u)));
+}
+
+fn emit(i: u32, lin_in: vec3<f32>, over: vec4<f32>, cover: f32, missed: f32) {
+    let lin = finite_sample(lin_in);
     let a = p.n + 3u * i;
     let g = 20u * p.n + 3u * i;
     let gc = 23u * p.n + i;
