@@ -269,8 +269,25 @@ fn bounce_light(h: Hit, org: vec3<f32>, d: vec3<f32>, min_pdf: f32, seed: ptr<fu
     let rough = max(t.rough, glossy_floor(min_pdf));
     let fd = dielectric_f0(t.ior);
     var albedo = base * (1.0 - t.metal);
+    var closure = 1.0 - t.metal;
     if (max(albedo.r, max(albedo.g, albedo.b)) > 0.0) {
-        albedo *= under_layer(fd, rough, max(dot(ng, -d), 1e-4));
+        let under = under_layer(fd, rough, max(dot(ng, -d), 1e-4));
+        albedo *= under;
+        closure *= under;
+    }
+    // Skin seen in a reflection scatters as skin seen directly does: the
+    // Subsurface Weight's share of these rays walks in and is lit where it
+    // comes out (`subsurface.wgsl`). A figure's reflection in a polished
+    // floor was the painted colour under a hard light, beside a body lit
+    // from under its surface. A walk that never comes out brings nothing.
+    let under_skin = clamp(t.sss, 0.0, 1.0) * select(0.0, 1.0, max(t.sss_radius.x, max(t.sss_radius.y, t.sss_radius.z)) > 0.0);
+    if (under_skin > 0.0 && closure > 0.0 && rnd(seed) < under_skin) {
+        let at = org + d * h.t;
+        let walked = subsurface_walk(at, ng, ng, h.inst, through_lift(at, h.t), base, t.sss_radius, seed);
+        if (!walked.ok) { return vec3<f32>(0.0); }
+        let lobe = walked.thr * closure;
+        let out_surf = plain_surf(walked.pos, walked.n, walked.n, lobe, vec3<f32>(0.0), 1.0);
+        return direct(out_surf, seed, false, false) + lobe * env_at(walked.n) * 0.8;
     }
     let s = plain_surf(pos, ng, -d, albedo, mix(fd, base, t.metal), rough);
     return direct(s, seed, false, false) + s.albedo * env_at(ng) * 0.8 + emit_at(t, vec3<f32>(1.0 - h.u - h.v, h.u, h.v));
