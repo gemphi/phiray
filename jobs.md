@@ -2,18 +2,18 @@
 
 | State | Open | Done |
 |---|---|---|
-| Material Preview + Rendered live (GPU ray tracing) | 11 | 41 |
+| Material Preview + Rendered live (GPU ray tracing) | 9 | 43 |
 
 ## Todo
 
 - [ ] The GJK/EPA manifold: a capsule, cylinder, cone and hull collide and roughly settle but creep 15-18 mm over three seconds (`tests/sim.rs`'s `curved_shapes_rest_only_roughly`, ignored with its numbers). The sphere and box paths (closed form, SAT) are exact under the same solver, so it is what the narrowphase hands over and not the solver over it. Snapping the contact normal to a box's own face plane was tried and measured as neutral, so the normal is not what is off; the point set `epa::manifold` picks - the deepest witness plus four supports tilted 0.15 off the normal - is the next suspect. Blocks the GPU path (M3), which would inherit the same manifold
-- [ ] Report an active Mesh body simulated as its convex hull: `World::hull_fallback` is filled (`sim/blend.rs`) and nothing reads it yet, so an open says nothing about it - it should surface the way `skipped_modifiers` reports a dropped modifier
+- [x] Report an active Mesh body simulated as its convex hull: `World::hull_fallback` is filled (`sim/blend.rs`) and nothing reads it yet, so an open says nothing about it - it should surface the way `skipped_modifiers` reports a dropped modifier - done: phiber reads it and warns by name when a bake starts (`phiber/src/scene/sim/bake.rs`, `bake`). Found already done on 2026-11-23
 
 - [ ] Scenes beyond twice the per-binding limit: stream geometry per object (Cycles-style device memory management)
 
 - [ ] Mapped staging ring + mmap file → ring (`GpuArray` itself is done)
 - [ ] GPU radix sort + GPU leaf packing (build is fully on the GPU then; today sort/pack run on the CPU)
-- [ ] Textures on roughness / metallic / emission inputs
+- [x] Textures on roughness / metallic / emission inputs - done: `Tri::with_maps` (`trace/kernel.rs`), read in `shade.wgsl`, `solid.wgsl`, `preview.wgsl` and `texture.wgsl`; the roughness map's alpha also carries the Subsurface Scale share (`subsurface.wgsl`, `walk_reach`). Found already done on 2026-11-23
 - [ ] Keep the image on the GPU: gpui on Windows draws with DirectX 11, so this needs a shared D3D texture handle between wgpu (DX12) and gpui — sizeable; readback is throttled meanwhile
 - [ ] Instancing (one BVH per mesh + top level) so object moves don't rebuild
 - [ ] Preview raster: instancing, texture array, tiled thumbnails
