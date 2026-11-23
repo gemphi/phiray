@@ -50,6 +50,11 @@ impl Pose {
         self.faces.par_iter().map(|f| Aabb::of_tri(corner(f, 0), corner(f, 1), corner(f, 2))).collect()
     }
 
+    /// Whether any material is a medium (`Tri::with_medium`).
+    pub(super) fn fogs(&self) -> bool {
+        self.mats.iter().any(|m| m.sss == super::kernel::MEDIUM)
+    }
+
     /// Whether any material emits (a light table to keep).
     fn glows(&self) -> bool {
         self.mats.iter().any(|m| m.power() > 0.0)

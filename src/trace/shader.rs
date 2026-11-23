@@ -184,6 +184,7 @@ macro_rules! trace_wgsl {
             include_str!("wgsl/light.wgsl"),
             include_str!("wgsl/integrate.wgsl"),
             include_str!("wgsl/subsurface.wgsl"),
+            include_str!("wgsl/volume.wgsl"),
             include_str!("wgsl/shade.wgsl"),
         )
     };
@@ -213,6 +214,10 @@ macro_rules! preview_wgsl {
             include_str!("wgsl/brdf.wgsl"),
             include_str!("wgsl/light.wgsl"),
             include_str!("wgsl/integrate.wgsl"),
+            // The bounce reads both: skin scatters after a bounce and a
+            // medium's boundary lets one through.
+            include_str!("wgsl/subsurface.wgsl"),
+            include_str!("wgsl/volume.wgsl"),
             include_str!("wgsl/shadow.wgsl"),
             include_str!("wgsl/preview.wgsl"),
         )
@@ -258,6 +263,7 @@ const TRACE_FILE_LIST_2: &[&str] = &[
     "light.wgsl",
     "integrate.wgsl",
     "subsurface.wgsl",
+    "volume.wgsl",
     "shade.wgsl",
 ];
 
@@ -281,6 +287,7 @@ const TRACE_FILE_LIST_4: &[&str] = &[
     "light.wgsl",
     "integrate.wgsl",
     "subsurface.wgsl",
+    "volume.wgsl",
     "shade.wgsl",
 ];
 

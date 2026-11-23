@@ -112,6 +112,7 @@ impl Tracer {
         }
         cam.eps = self.extent * 1e-5;
         cam.glow = self.glow;
+        cam.fog = [0.0, 0.0, 0.0, f32::from(u8::from(self.pose.as_ref().is_some_and(|p| p.fogs())))];
         cam.split = self.split;
         cam.insts = self.insts;
         cam.frame = 0;

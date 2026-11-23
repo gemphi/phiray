@@ -224,6 +224,11 @@ pub struct Camera {
     /// zeroed Camera renders as it always did. `caustics` is bit 0
     /// Reflective, bit 1 Refractive. [`Camera::with_integrator`] writes it.
     pub integrator: [f32; 4],
+    /// Volumes: `[0, 0, 0, any]`, `any` 1 when a material of the scene is
+    /// a medium (`Tri::with_medium`). The tracer writes it per sample
+    /// (`sample.rs`); with it 0 the camera path does none of the volume
+    /// work (`volume.wgsl`), so a scene with no fog renders as it did.
+    pub fog: [f32; 4],
     pub lights: [Light; MAX_LIGHT],
 }
 

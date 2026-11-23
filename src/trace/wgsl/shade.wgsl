@@ -122,6 +122,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // passes is enough. The bound is a value, not a constant: a constant
     // invites the shader compiler to unroll this whole body that many times.
     let passes = see_through + through + 1u;
+    // The medium the ray is in (`volume.wgsl`). Asked only where the
+    // scene holds one.
+    var fog = fog_none();
+    if (p.fog.w > 0.5) { fog = fog_start(o); }
     for (var bounce = 0u; bounce < passes; bounce++) {
         let h = trace(o, d, INF, false);
         if (h.tri == 0xffffffffu) {
@@ -201,6 +205,29 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let ng0 = world_ng(h, t);
         let front = dot(ng0, d) < 0.0;
         let ng = select(-ng0, ng0, front);
+        // The stretch just crossed lay in a medium: the ray scatters
+        // somewhere along it, or reaches this hit dimmed. A scatter ends
+        // the path with the light the medium sends on from there.
+        if (fog.on) {
+            let far = fog_reach(fog, &seed);
+            if (far < h.t) {
+                let at = o + d * far;
+                if (bounce == 0u) {
+                    first_t = far;
+                    guide(i, fog.scatter / max(fog.extinction, vec3<f32>(1e-9)), -d, far);
+                }
+                col += thr * clamp_light(fog_weight(fog, far) * fog_light(at, &seed), p.limit.y);
+                break;
+            }
+            thr *= fog_pass(fog, h.t);
+        }
+        // A boundary of a medium: through its front the ray is inside,
+        // through its back it is out. The face itself is nothing (alpha
+        // 0), so the ray goes on below as through any cut-out.
+        if (fog_wall(t)) {
+            fog = fog_none();
+            if (front) { fog = fog_of(t); }
+        }
         var n = t.na * w + t.nb * h.u + t.nc * h.v;
         n = select(ng, normalize(n) * select(-1.0, 1.0, front), dot(n, n) > 1e-12);
         if (t.nmap != NO_TEX) { n = mapped_normal(t, n, bary); }

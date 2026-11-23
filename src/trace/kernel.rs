@@ -66,6 +66,10 @@ pub struct Tri {
 
 /// `Tri::tex` value for untextured triangles.
 pub const NO_TEX: u32 = u32::MAX;
+
+/// `Tri::sss` of a volume's boundary face (`Tri::with_medium`): the tag the
+/// camera path reads the medium by.
+pub const MEDIUM: f32 = -1.0;
 pub use super::mat::NO_MAT;
 
 impl Tri {
@@ -117,6 +121,25 @@ impl Tri {
     pub fn with_subsurface(mut self, weight: f32, radius: [f32; 3]) -> Self {
         self.sss = weight.clamp(0.0, 1.0);
         self.sss_radius = radius.map(|r| r.max(0.0));
+        self
+    }
+
+    /// A face of a volume's boundary: no surface at all, and the medium
+    /// behind it. `scatter` and `extinction` are per unit of the scene's
+    /// length (`sigma_s`, `sigma_t`); `lean` is the Henyey-Greenstein `g`.
+    ///
+    /// The material record has no words to spare, and a boundary uses none
+    /// of its surface ones, so the medium rides in three of them under a
+    /// tag: a Subsurface Weight of -1 (no surface has a negative one), the
+    /// extinction where the scattering radius goes, the scattering where
+    /// the sheen tint goes, the lean in the anisotropy. Alpha is 0, so
+    /// every kernel that does not know the tag sees nothing there.
+    pub fn with_medium(mut self, scatter: [f32; 3], extinction: [f32; 3], lean: f32) -> Self {
+        self.color = [0.0; 4];
+        self.sss = MEDIUM;
+        self.sss_radius = extinction.map(|e| e.max(0.0));
+        (self.sheen, self.sheen_tint) = (0.0, scatter.map(|s| s.max(0.0)));
+        self.aniso = lean.clamp(-0.99, 0.99);
         self
     }
 

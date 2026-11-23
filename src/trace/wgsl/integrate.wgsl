@@ -153,6 +153,16 @@ fn indirect(pos: vec3<f32>, n: vec3<f32>, seed: ptr<function, u32>, bounce: bool
         let ng0 = normalize(cross(t.b - t.a, t.c - t.a));
         let ng = select(-ng0, ng0, dot(ng0, dir) < 0.0);
         let hit = org + dir * h.t + ng * through_lift(org + dir * h.t, h.t);
+        // A boundary of a medium is no surface (`volume.wgsl`): the
+        // bounce goes on through it as it came. It was met as a black
+        // wall, so inside a fog box no bounce ever reached the sky.
+        // The medium does not dim the bounce yet.
+        if (fog_wall(t)) {
+            let at = org + dir * h.t;
+            org = at - ng * through_lift(at, h.t);
+            through = true;
+            continue;
+        }
         let base = max(t.color.rgb, vec3<f32>(0.0));
         let rough = max(t.rough, glossy_floor(min_pdf));
         // This hit came by a diffuse bounce, so Caustics decides whether it
