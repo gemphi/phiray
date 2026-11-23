@@ -167,14 +167,41 @@ fn indirect(pos: vec3<f32>, n: vec3<f32>, seed: ptr<function, u32>, bounce: bool
         // everything under it).
         let tw = t.trans * (1.0 - t.metal);
         var albedo = base * (1.0 - t.metal) * (1.0 - tw);
+        // What the diffuse closure is weighted by apart from its colour.
+        var closure = (1.0 - t.metal) * (1.0 - tw);
         if (max(albedo.r, max(albedo.g, albedo.b)) > 0.0) {
-            albedo *= under_layer(fd, rough, max(dot(ng, -dir), 1e-4));
+            let under = under_layer(fd, rough, max(dot(ng, -dir), 1e-4));
+            albedo *= under;
+            closure *= under;
         }
         acc += thr * glow_mis(t, h, nrm, dir);
         // A ray that never left the AO radius is treated as the flat world
         // would treat it, so a crevice does not go black without a world image.
         let near = select(1.0, 0.25, !lit && h.t <= p.ao);
-        let s = plain_surf(hit, ng, -dir, albedo, mix(fd, base, metal), rough);
+        // Skin met by a bounce scatters under its surface as skin met by
+        // the camera does (`shade.wgsl`): the Subsurface Weight's share of
+        // these paths walks in and carries on from where it comes out, as
+        // Cycles hands a path its diffuse closure at the exit. It was a
+        // plain diffuse surface here, so the light one arm threw on the
+        // other, and a body's light on the cloth beside it, was the
+        // painted colour's and not the scattered one's. A walk that never
+        // comes out ends the path.
+        var leave = hit;
+        var out_n = ng;
+        var back = -dir;
+        var gloss = mix(fd, base, metal);
+        let under_skin = clamp(t.sss, 0.0, 1.0) * select(0.0, 1.0, max(t.sss_radius.x, max(t.sss_radius.y, t.sss_radius.z)) > 0.0);
+        if (under_skin > 0.0 && closure > 0.0 && rnd(seed) < under_skin) {
+            let at = org + dir * h.t;
+            let walked = subsurface_walk(at, ng, ng, h.inst, through_lift(at, h.t), base, t.sss_radius, seed);
+            if (!walked.ok) { break; }
+            leave = walked.pos;
+            out_n = walked.n;
+            back = walked.n;
+            albedo = walked.thr * closure;
+            gloss = vec3<f32>(0.0);
+        }
+        let s = plain_surf(leave, out_n, back, albedo, gloss, rough);
         acc += thr * direct(s, seed, true, false) * near;
         // With Refractive on, the share glass lets through carries on in
         // the direction it came — a thin pane's refraction, which is what
@@ -212,8 +239,8 @@ fn indirect(pos: vec3<f32>, n: vec3<f32>, seed: ptr<function, u32>, bounce: bool
             if (keep < 1e-4 || rnd(seed) > keep) { break; }
             thr /= keep;
         }
-        org = hit;
-        nrm = ng;
+        org = leave;
+        nrm = out_n;
     }
     // A path cut off inside the scene would otherwise lose every bounce it
     // never got to take, which turns a crevice black. Close it with the world
