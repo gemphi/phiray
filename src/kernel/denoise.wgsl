@@ -40,6 +40,23 @@ fn read_in(i: u32) -> vec3<f32> {
     return v3_at(select(17u, 14u, (p.round & 1u) == 1u) * p.n, i);
 }
 
+// How unsure a pixel's mean still is, as a brightness: the gap between the
+// mean of all its samples and the mean of every other one, which Adaptive
+// Sampling keeps beside it (`util.wgsl`'s `adapt_aux`, words 26n..29n) —
+// the measure Cycles stops a pixel by (`film/adaptive_sampling.h`), read
+// here as SVGF reads its variance. Nothing where no half image was kept
+// (Adaptive Sampling off leaves those words empty).
+fn unsure_of(i: u32) -> f32 {
+    let o = 26u * p.n + 3u * i;
+    let half = vec3<f32>(f_at(o), f_at(o + 1u), f_at(o + 2u));
+    if (max(half.x, max(half.y, half.z)) <= 0.0) { return 0.0; }
+    let gap = (v3_at(1u * p.n, i) - half) * inv_n(i) / max(albedo_of(i), vec3<f32>(0.05));
+    return abs(luma_of(gap));
+}
+
+// How many of those gaps a tap may differ by and still be noise.
+const UNSURE_REACH: f32 = 3.0;
+
 const KERNEL: array<f32, 3> = array<f32, 3>(0.375, 0.25, 0.0625);
 
 fn luma_of(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); }
@@ -87,6 +104,25 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ca = albedo_of(i);
     let cd = depth_of(i);
     let lc = luma_of(centre);
+    // The noise still in the light round here, over this pixel and its
+    // eight neighbours: one pixel's gap is itself a noisy number. The stop
+    // on the light below is measured against it. Without it the stop took
+    // every large difference for a real change of brightness, and where
+    // the light is noisy by nature — skin lit from under its surface, each
+    // sample leaving by another point — the noise was kept as detail: the
+    // throne's skin stayed speckled at 20 samples beside a smooth wall.
+    var unsure = 0.0;
+    var unsure_n = 0.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let sx = x + dx;
+            let sy = y + dy;
+            if (sx < 0 || sy < 0 || sx >= i32(p.w) || sy >= i32(p.h)) { continue; }
+            unsure += unsure_of(u32(sy) * p.w + u32(sx));
+            unsure_n += 1.0;
+        }
+    }
+    unsure = unsure / max(unsure_n, 1.0);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
     for (var dy = -2; dy <= 2; dy++) {
@@ -107,7 +143,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             // And the light itself, relative to how bright it is here: the
             // guides cannot see a soft shadow or a reflection on a flat wall,
             // so without this the widest passes smeared them into blotches.
-            let dl = abs(luma_of(tap) - lc) / (0.08 + lc);
+            let dl = abs(luma_of(tap) - lc) / (0.08 + lc + UNSURE_REACH * unsure);
             let stop = exp(-dn * p.strength.x - da * p.strength.y - dd * p.strength.z - dl * dl * p.strength.w);
             let k = KERNEL[abs(dx)] * KERNEL[abs(dy)];
             sum += tap * k * stop;
