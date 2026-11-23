@@ -227,7 +227,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Roughness / metallic are non-colour data (raw); emission is colour.
         var rough = t.rough;
         var metal = t.metal;
-        if (t.maps.x != NO_TEX) { rough *= sample_raw(t.maps.x, uv).r; }
+        // The roughness map holds a second number in its alpha where the
+        // scene put one there: this point's share of the material's
+        // Subsurface Scale (`walk_reach`).
+        var reach = 1.0;
+        if (t.maps.x != NO_TEX) {
+            let held = sample_raw(t.maps.x, uv);
+            rough *= held.r;
+            reach = walk_reach(held.a);
+        }
         if (t.maps.y != NO_TEX) { metal *= sample_raw(t.maps.y, uv).r; }
         let emit = emit_at(t, bary);
         // The first surface a pixel sees is what its guides describe.
@@ -297,7 +305,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // what bounces (`subsurface_scatter` hands the path a diffuse
         // closure at the exit). The walk's throughput is the colour.
         if (under_skin > 0.0 && opaque > 0.0 && closure > 0.0) {
-            let walked = subsurface_walk(hit, ng, n, h.inst, through_lift(hit, h.t), base, t.sss_radius, &seed);
+            let walked = subsurface_walk(hit, ng, n, h.inst, through_lift(hit, h.t), base, t.sss_radius * reach, &seed);
             if (walked.ok) {
                 let out_surf = plain_surf(walked.pos, walked.n, walked.n, vec3<f32>(1.0), vec3<f32>(0.0), 1.0);
                 // Clamped as the sample they are, the walk's weight in:

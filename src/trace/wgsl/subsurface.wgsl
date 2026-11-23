@@ -25,6 +25,17 @@ const WALK_STEPS: u32 = 96u;
 // `VOLUME_THROUGHPUT_EPSILON`.
 const WALK_FLOOR: f32 = 1e-6;
 
+// The largest share of a material's scattering distance one point of it
+// can hold, as the scene packs it (`phiphx`, `scene/texture_scale.rs`,
+// `REACH`): the alpha of the roughness map, 254 of 255 being this many
+// times the distance. An image plugged straight into Roughness is opaque,
+// and opaque says nothing: the distance stands.
+const WALK_REACH: f32 = 4.0;
+
+fn walk_reach(alpha: f32) -> f32 {
+    return select(alpha * (255.0 / 254.0) * WALK_REACH, 1.0, alpha > 0.998);
+}
+
 struct Walk { ok: bool, pos: vec3<f32>, n: vec3<f32>, thr: vec3<f32> }
 
 // `subsurface_random_walk_remap`, the Van de Hulst form with `g = 0`: the
