@@ -209,7 +209,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // somewhere along it, or reaches this hit dimmed. A scatter ends
         // the path with the light the medium sends on from there.
         if (fog.on) {
-            let far = fog_reach(fog, &seed);
+            let far = fog_reach(fog, o, d, h.t, &seed);
             if (far < h.t) {
                 let at = o + d * far;
                 if (bounce == 0u) {
@@ -226,7 +226,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // 0), so the ray goes on below as through any cut-out.
         if (fog_wall(t)) {
             fog = fog_none();
-            if (front) { fog = fog_of(t); }
+            if (front) { fog = fog_of(t, m, inst); }
         }
         var n = t.na * w + t.nb * h.u + t.nc * h.v;
         n = select(ng, normalize(n) * select(-1.0, 1.0, front), dot(n, n) > 1e-12);

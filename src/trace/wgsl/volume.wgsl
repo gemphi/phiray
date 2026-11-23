@@ -17,17 +17,34 @@
 // ray, once, and the dimming of what lies beyond. What is not: the lean
 // of the phase function (every direction scatters alike, `g = 0`), light
 // scattered more than once, the dimming of shadow rays and of bounced
-// light on their way through, a medium whose density varies, and emission.
+// light on their way through, and emission. A density that varies is a
+// texture read along the ray (`fog_density`, `fog_reach`); there the three
+// channels are dimmed as one, by their mean.
 
-struct Fog { on: bool, scatter: vec3<f32>, extinction: vec3<f32> }
+// `m` is the boundary's material and `inst` the instance it was met
+// through: a density that varies is a texture in that material's first
+// slot, read in that object's space (`fog_density`).
+struct Fog { on: bool, scatter: vec3<f32>, extinction: vec3<f32>, m: u32, inst: u32 }
 
-fn fog_none() -> Fog { return Fog(false, vec3<f32>(0.0), vec3<f32>(0.0)); }
+fn fog_none() -> Fog { return Fog(false, vec3<f32>(0.0), vec3<f32>(0.0), 0u, 0u); }
 
 // Whether `t` is a face of a volume's boundary.
 fn fog_wall(t: Tri) -> bool { return t.sss < 0.0; }
 
-// The medium behind a boundary face.
-fn fog_of(t: Tri) -> Fog { return Fog(true, t.sheen_tint, t.sss_radius); }
+// The medium behind a boundary face of material `m`, met through `inst`.
+fn fog_of(t: Tri, m: u32, inst: u32) -> Fog { return Fog(true, t.sheen_tint, t.sss_radius, m, inst); }
+
+// Whether the medium's density is a texture's (`Fog.m`'s first slot).
+fn fog_varies(fog: Fog) -> bool { return proc_kind(fog.m + 32u) != PROC_NONE; }
+
+// The share of its full density the medium has at `at`: the texture's
+// value there, through its ramp, held to 0..1.
+fn fog_density(fog: Fog, at: vec3<f32>) -> f32 {
+    return clamp(proc_value(fog.m + 32u, object_point(fog.inst, at), vec2<f32>(0.0), fog.inst).w, 0.0, 1.0);
+}
+
+// How many steps a ray takes through a medium of varying density.
+const FOG_STEP: u32 = 48u;
 
 // How many surfaces the start ray walks through looking for a boundary.
 const FOG_PROBE: u32 = 12u;
@@ -42,7 +59,7 @@ fn fog_start(o: vec3<f32>) -> Fog {
         if (h.tri == 0xffffffffu) { break; }
         let t = tri_with(h, mat_at(h.tri));
         if (fog_wall(t)) {
-            if (dot(world_ng(h, t), up) > 0.0) { return fog_of(t); }
+            if (dot(world_ng(h, t), up) > 0.0) { return fog_of(t, mat_at(h.tri), inst_at(h.inst)); }
             break;
         }
         let met = at + up * h.t;
@@ -56,21 +73,40 @@ fn fog_mean(fog: Fog) -> f32 {
     return max((fog.extinction.x + fog.extinction.y + fog.extinction.z) / 3.0, 1e-9);
 }
 
-// How far the ray goes before it scatters, by the mean extinction.
-fn fog_reach(fog: Fog, seed: ptr<function, u32>) -> f32 {
-    return -log(max(1.0 - rnd(seed), 1e-12)) / fog_mean(fog);
+// How far the ray from `o` along `d` goes before it scatters, or past
+// `limit` when it does not within it. An even medium: one draw against
+// the mean extinction. A varying one: Woodcock's walk (delta tracking,
+// `volume_integrate_heterogeneous` does the same job by ray marching) —
+// steps drawn against the full density, each a real scatter with the
+// chance of the density's share there. A walk out of steps passes, which
+// loses the fog beyond that many free paths.
+fn fog_reach(fog: Fog, o: vec3<f32>, d: vec3<f32>, limit: f32, seed: ptr<function, u32>) -> f32 {
+    let mean = fog_mean(fog);
+    var far = -log(max(1.0 - rnd(seed), 1e-12)) / mean;
+    if (!fog_varies(fog)) { return far; }
+    for (var k = 0u; k < FOG_STEP; k++) {
+        if (far >= limit) { return far; }
+        if (rnd(seed) < fog_density(fog, o + d * far)) { return far; }
+        far += -log(max(1.0 - rnd(seed), 1e-12)) / mean;
+    }
+    return limit + 1.0;
 }
 
 // What a scatter at distance `s` carries: the scattering there over the
 // density it was sampled with, each channel dimmed by its own extinction.
 fn fog_weight(fog: Fog, s: f32) -> vec3<f32> {
     let mean = fog_mean(fog);
+    // A varying medium's walk already chose the point by its density;
+    // what is left is the scattering's colour over the mean it walked by
+    // (the channels' own extinctions are taken as that mean).
+    if (fog_varies(fog)) { return fog.scatter / mean; }
     return fog.scatter * exp(-fog.extinction * s) / (mean * exp(-mean * s));
 }
 
 // What a ray that crossed `t` of the medium without scattering keeps: its
 // channels' transmittance over the chance it had of getting through.
 fn fog_pass(fog: Fog, t: f32) -> vec3<f32> {
+    if (fog_varies(fog)) { return vec3<f32>(1.0); }
     return exp(-fog.extinction * t) / exp(-fog_mean(fog) * t);
 }
 
