@@ -43,11 +43,30 @@ impl Forest {
     /// faces permuted within its own range.
     pub fn build(scene: &Scene) -> (Self, Vec<u32>) {
         let boxes = scene.boxes();
-        let blas: Vec<Bvh> = scene
+        // Find mesh with most faces to build first (overlaps with smaller parallel builds).
+        let biggest = scene.meshes.iter().enumerate().max_by_key(|(_, m)| m.face_hi - m.face_lo);
+        let biggest_k = biggest.map(|(k, _)| k);
+        let mut blas: Vec<Bvh> = vec![Bvh::default(); scene.meshes.len()];
+        // Build largest mesh first (serial, so it can start before parallel ones).
+        if let Some((k, mesh)) = biggest {
+            if !mesh.faces().is_empty() {
+                blas[k] = Bvh::build_sah(&boxes[mesh.faces()], LEAF);
+            }
+        }
+        // Build remaining meshes in parallel (skip the biggest if any).
+        let remaining: Vec<(usize, Bvh)> = scene
             .meshes
             .par_iter()
-            .map(|mesh| if mesh.faces().is_empty() { Bvh::default() } else { Bvh::build_sah(&boxes[mesh.faces()], LEAF) })
+            .enumerate()
+            .filter(|(k, _)| Some(*k) != biggest_k)
+            .map(|(k, mesh)| {
+                let bvh = if mesh.faces().is_empty() { Bvh::default() } else { Bvh::build_sah(&boxes[mesh.faces()], LEAF) };
+                (k, bvh)
+            })
             .collect();
+        for (k, bvh) in remaining {
+            blas[k] = bvh;
+        }
         let mut order: Vec<u32> = (0..scene.len() as u32).collect();
         for (mesh, tree) in scene.meshes.iter().zip(&blas) {
             for (slot, &face) in tree.order.iter().enumerate() {

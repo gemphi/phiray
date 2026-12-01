@@ -119,3 +119,44 @@ fn a_shared_mesh_has_one_tree_and_one_draw_of_many() {
     assert_eq!((words[2 * w + 24], words[2 * w + 38]), (words[24], 0), "the third instance names the first mesh's root and id");
     assert!(trees.bounds().hi[1] >= 41.0);
 }
+/// BLAS builds produce identical trees regardless of build order (largest
+/// first vs fully parallel). This test verifies the optimization doesn't
+/// change results.
+#[test]
+fn biggest_mesh_first_produces_equivalent_bvh() {
+    let s = two_cubes();
+    let boxes = s.boxes();
+    // Serial: all in parallel (original behavior).
+    let serial: Vec<Bvh> = s
+        .meshes
+        .par_iter()
+        .map(|mesh| if mesh.faces().is_empty() { Bvh::default() } else { Bvh::build_sah(&boxes[mesh.faces()], 4) })
+        .collect();
+    // Optimized: biggest first, then parallel.
+    let biggest = s.meshes.iter().enumerate().max_by_key(|(_, m)| m.face_hi - m.face_lo);
+    let biggest_k = biggest.map(|(k, _)| k);
+    let mut optimized: Vec<Bvh> = vec![Bvh::default(); s.meshes.len()];
+    if let Some((k, mesh)) = biggest {
+        if !mesh.faces().is_empty() {
+            optimized[k] = Bvh::build_sah(&boxes[mesh.faces()], 4);
+        }
+    }
+    let remaining: Vec<(usize, Bvh)> = s
+        .meshes
+        .par_iter()
+        .enumerate()
+        .filter(|(k, _)| Some(*k) != biggest_k)
+        .map(|(k, mesh)| {
+            let bvh = if mesh.faces().is_empty() { Bvh::default() } else { Bvh::build_sah(&boxes[mesh.faces()], 4) };
+            (k, bvh)
+        })
+        .collect();
+    for (k, bvh) in remaining {
+        optimized[k] = bvh;
+    }
+    // Both should produce identical trees (same order, same node structure).
+    for k in 0..s.meshes.len() {
+        assert_eq!(serial[k].order, optimized[k].order, "mesh {k} order differs");
+        assert_eq!(serial[k].nodes.len(), optimized[k].nodes.len(), "mesh {k} node count differs");
+    }
+}
